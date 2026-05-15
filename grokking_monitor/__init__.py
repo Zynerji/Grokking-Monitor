@@ -1,13 +1,41 @@
-"""grokking-monitor: critical-transition detector for ML training dynamics.
+"""grokking-monitor: real-time critical-transition detector for ML training.
 
-Scaffold. Will plug into Cassandra core once it ships.
+Watches a stream of (step, metrics) updates from a training loop and
+detects **grokking events** -- the documented Power et al. 2022
+pattern where test accuracy stays near chance for thousands of steps
+after the model memorises the training set, then suddenly leaps to
+near 100% as the model generalises.
+
+Uses the Cassandra critical-transition detector
+(github.com/Zynerji/Cassandra) on the test-loss / test-accuracy
+streams: a Critical-Slowing-Down signature on test_loss in the
+plateau phase predicts the upcoming generalisation jump.
+
+Public API:
+  - GrokkingMonitor: observe(step, **metrics) -> Optional[GrokkingEvent]
+  - GrokkingEvent: the detected transition record
+  - simulate_grokking_curve: deterministic synthetic series for
+    testing without running a real training loop
 """
 
-__version__ = "0.0.0a0"
+from __future__ import annotations
 
+from .curves import (
+    GrokkingCurve,
+    simulate_grokking_curve,
+)
+from .monitor import (
+    GrokkingEvent,
+    GrokkingMonitor,
+    MonitorState,
+)
 
-def hook_into_training_loop():
-    """Placeholder. Will return a context manager that subscribes to
-    a training-loop's (step, loss, *stats) stream and runs Cassandra's
-    diagnose() on a rolling window."""
-    raise NotImplementedError("scaffold")
+__version__ = "0.1.0"
+
+__all__ = [
+    "GrokkingCurve",
+    "GrokkingEvent",
+    "GrokkingMonitor",
+    "MonitorState",
+    "simulate_grokking_curve",
+]
