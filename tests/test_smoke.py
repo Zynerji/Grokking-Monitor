@@ -16,6 +16,7 @@ from grokking_monitor import (
     GrokkingMonitor,
     MonitorState,
     simulate_grokking_curve,
+    simulate_slow_grok_curve,
 )
 
 
@@ -198,3 +199,76 @@ def test_monitor_does_not_fire_on_pure_memorisation():
     assert fired == 0, (
         f"monitor fired on memorisation-only curve; should not have"
     )
+
+
+# ---------------------------------------------------------------------------
+# Slow-grok curve + preset
+# ---------------------------------------------------------------------------
+
+
+def test_slow_grok_curve_shape():
+    c = simulate_slow_grok_curve(n_steps=12_000, memorisation_step=150,
+                                    grok_start_step=1000,
+                                    grok_complete_step=11000, seed=0)
+    assert isinstance(c, GrokkingCurve)
+    assert len(c.test_acc) == 12_000
+    # Sharp grok would have most of the rise in a few hundred steps.
+    # Slow grok must have a gradual climb -> middle window has intermediate acc.
+    mid_acc = c.test_acc[5500:6500].mean()
+    assert 0.3 < mid_acc < 0.7, (
+        f"middle test_acc {mid_acc} should be intermediate in slow grok"
+    )
+
+
+def test_for_slow_grok_preset_construction():
+    m = GrokkingMonitor.for_slow_grok(check_every=200)
+    assert m.jump_window == 4000
+    assert m.test_acc_jump_threshold == 0.3
+    assert m.check_every == 200
+
+
+def test_for_sharp_grok_preset_construction():
+    m = GrokkingMonitor.for_sharp_grok(check_every=200)
+    assert m.jump_window == 400
+    assert m.test_acc_jump_threshold == 0.5
+
+
+def test_slow_grok_preset_catches_slow_grok_curve():
+    """The slow-grok preset should fire on the slow-grok synthetic curve."""
+    c = simulate_slow_grok_curve(n_steps=12_000, memorisation_step=150,
+                                    grok_start_step=1000,
+                                    grok_complete_step=11_000, seed=0)
+    m = GrokkingMonitor.for_slow_grok(check_every=200)
+    fired_step: int | None = None
+    for i in range(len(c.steps)):
+        ev = m.observe(int(c.steps[i]),
+                        train_loss=float(c.train_loss[i]),
+                        test_loss=float(c.test_loss[i]),
+                        train_acc=float(c.train_acc[i]),
+                        test_acc=float(c.test_acc[i]))
+        if ev is not None:
+            fired_step = int(c.steps[i])
+            break
+    assert fired_step is not None, "slow-grok preset failed on slow-grok curve"
+    # Fire should land somewhere in the rising phase (post memorisation,
+    # before complete) — a few hundred steps either side is acceptable.
+    assert 3500 <= fired_step <= 11500
+
+
+def test_default_preset_misses_slow_grok():
+    """Demonstrates WHY we need the slow-grok preset: defaults miss it."""
+    c = simulate_slow_grok_curve(n_steps=12_000, memorisation_step=150,
+                                    grok_start_step=1000,
+                                    grok_complete_step=11_000, seed=0)
+    m = GrokkingMonitor()    # all defaults
+    fired = False
+    for i in range(len(c.steps)):
+        ev = m.observe(int(c.steps[i]),
+                        train_loss=float(c.train_loss[i]),
+                        test_loss=float(c.test_loss[i]),
+                        train_acc=float(c.train_acc[i]),
+                        test_acc=float(c.test_acc[i]))
+        if ev is not None:
+            fired = True
+            break
+    assert not fired, "default preset unexpectedly fired on slow-grok curve"

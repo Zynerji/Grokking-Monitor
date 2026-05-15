@@ -134,3 +134,63 @@ def simulate_grokking_curve(
         memorisation_step=int(memorisation_step),
         grokking_step=int(grokking_step),
     )
+
+
+def simulate_slow_grok_curve(
+    n_steps: int = 12_000,
+    memorisation_step: int = 150,
+    grok_start_step: int = 1_000,
+    grok_complete_step: int = 11_000,
+    seed: int = 0,
+) -> GrokkingCurve:
+    """Generate a **slow** grokking curve: test_acc climbs gradually
+    over thousands of steps instead of in a sharp sigmoid.
+
+    Matches the dynamics observed on modular-arithmetic CPU runs at
+    moderate weight-decay (see ``examples/real_training_demo.py``):
+      - train_acc -> 1 by step ~ memorisation_step
+      - test_acc creeps from chance to ~ 1 over ~10K steps
+
+    The slow-grok preset (`GrokkingMonitor.for_slow_grok()`) is
+    calibrated for this regime.
+    """
+    if memorisation_step >= grok_start_step:
+        raise ValueError("memorisation_step must be < grok_start_step")
+    if grok_start_step >= grok_complete_step:
+        raise ValueError("grok_start_step must be < grok_complete_step")
+    if grok_complete_step >= n_steps:
+        raise ValueError("grok_complete_step must be < n_steps")
+    rng = np.random.default_rng(seed)
+    steps = np.arange(n_steps, dtype=float)
+
+    train_loss = (np.exp(-3.0 * steps / memorisation_step)
+                   + 0.03 * np.abs(rng.standard_normal(n_steps)))
+    train_loss = np.clip(train_loss, 0.0, None)
+    train_acc = np.clip(
+        1.0 - 0.95 * np.exp(-2.5 * steps / memorisation_step)
+        + 0.01 * rng.standard_normal(n_steps), 0.0, 1.0,
+    )
+
+    ramp = np.zeros(n_steps)
+    mask = (steps >= grok_start_step) & (steps <= grok_complete_step)
+    ramp[mask] = (
+        (steps[mask] - grok_start_step)
+        / (grok_complete_step - grok_start_step)
+    )
+    ramp[steps > grok_complete_step] = 1.0
+    test_acc_clean = 0.05 + 0.95 * ramp
+    test_acc = np.clip(test_acc_clean + 0.02 * rng.standard_normal(n_steps),
+                        0.0, 1.0)
+    test_loss = (1.2 * (1.0 - ramp) + 0.05 * ramp
+                  + 0.08 * rng.standard_normal(n_steps))
+    test_loss = np.clip(test_loss, 0.0, None)
+
+    return GrokkingCurve(
+        steps=steps.astype(int),
+        train_loss=train_loss,
+        test_loss=test_loss,
+        train_acc=train_acc,
+        test_acc=test_acc,
+        memorisation_step=int(memorisation_step),
+        grokking_step=int((grok_start_step + grok_complete_step) // 2),
+    )

@@ -23,6 +23,7 @@ from __future__ import annotations
 from .curves import (
     GrokkingCurve,
     simulate_grokking_curve,
+    simulate_slow_grok_curve,
 )
 from .monitor import (
     GrokkingEvent,
@@ -38,4 +39,5 @@ __all__ = [
     "GrokkingMonitor",
     "MonitorState",
     "simulate_grokking_curve",
+    "simulate_slow_grok_curve",
 ]

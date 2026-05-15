@@ -123,10 +123,41 @@ In development, Cassandra is auto-discovered as a sibling directory.
   (drifting → stable → drifting at successive checks). Rule B exists
   to absorb that — the monitor still fires when the jump alone is
   unambiguous.
-* **Not yet verified on a real training run.** The synthetic curve
-  matches Power 2022's documented dynamics but a real-data benchmark
-  on a modular-arithmetic Transformer that actually groks would
-  strengthen the claim. Listed as future work.
+## Real-training validation
+
+Verified end-to-end on a real PyTorch training run
+(`examples/real_training_demo.py`):
+
+* Task: `(a + b) mod 29` with a 2-layer Transformer
+  (`d_model=64`, ~145k params)
+* `AdamW(lr=1e-3, weight_decay=1.0)`, full-batch, 12,000 steps, CPU
+* Train accuracy reached 1.0 by step 144 (memorisation complete)
+* Test accuracy slowly climbed 0.05 → 0.66 over the remaining steps —
+  a **slow grok**, not the sharp Power-2022 sigmoid
+
+The default monitor preset (`jump_window=400`, `threshold=0.5`) is
+calibrated for sharp groks and misses this. The
+`GrokkingMonitor.for_slow_grok()` preset (`jump_window=4000`,
+`threshold=0.3`) catches it cleanly:
+
+| | step |
+|---|---|
+| Ground truth (`test_acc ≥ 0.5`) | 10938 |
+| Slow-grok preset fired | 11199 |
+| Detection lag | +261 steps ≈ 1.3 × `check_every` |
+| Confidence | weak |
+| Cassandra regime | drifting (AR(1) τ +0.19, var τ +0.38) |
+
+Replay the saved training trace any time with
+`examples/replay_real_training.py` — no retraining needed.
+
+## Presets
+
+```python
+GrokkingMonitor()                       # = sharp-grok defaults
+GrokkingMonitor.for_sharp_grok()        # synthetic Power-2022-style curves
+GrokkingMonitor.for_slow_grok()         # real CPU modular-arithmetic runs
+```
 
 ## License
 

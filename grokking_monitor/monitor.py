@@ -89,6 +89,7 @@ class GrokkingMonitor:
         min_observations: int = 500,
         primary_metric: str = "test_loss",
         test_acc_jump_threshold: float = 0.5,
+        jump_window: int | None = None,
     ) -> None:
         if primary_metric not in ("test_loss", "test_acc"):
             raise ValueError(f"primary_metric must be test_loss/test_acc; got {primary_metric!r}")
@@ -97,10 +98,46 @@ class GrokkingMonitor:
         self.min_observations = int(min_observations)
         self.primary_metric = primary_metric
         self.test_acc_jump_threshold = float(test_acc_jump_threshold)
+        # Width (in observations) of the trailing window over which
+        # the max-min `test_acc` jump is measured. Default keeps the
+        # sharp-grok behaviour; raise it for slow-grok cases where the
+        # transition is spread over many thousands of steps.
+        self.jump_window = (
+            int(jump_window) if jump_window is not None
+            else 2 * self.check_every
+        )
         self._steps: list[int] = []
         self._metrics: dict[str, list[float]] = {}
         self._last_diagnosis: dict | None = None
         self._event: GrokkingEvent | None = None
+
+    @classmethod
+    def for_slow_grok(cls, check_every: int = 200) -> "GrokkingMonitor":
+        """Preset for slow-grokking runs where the transition is spread
+        over thousands of steps (e.g. modular arithmetic with moderate
+        weight-decay). Uses a wider jump window and lower threshold.
+        """
+        return cls(
+            check_every=check_every,
+            window=200,
+            min_observations=600,
+            primary_metric="test_loss",
+            test_acc_jump_threshold=0.3,
+            jump_window=4000,
+        )
+
+    @classmethod
+    def for_sharp_grok(cls, check_every: int = 200) -> "GrokkingMonitor":
+        """Preset for sharp-grokking runs where the transition completes
+        in a few hundred steps (e.g. synthetic Power-2022-style curves)."""
+        return cls(
+            check_every=check_every,
+            window=200,
+            min_observations=600,
+            primary_metric="test_loss",
+            test_acc_jump_threshold=0.5,
+            jump_window=2 * check_every,
+        )
 
     @property
     def detected_event(self) -> GrokkingEvent | None:
@@ -173,9 +210,9 @@ class GrokkingMonitor:
         # We need the test_acc stream to confirm with a directly-
         # observable ML signal
         test_acc = self._metrics.get("test_acc")
-        if test_acc is None or len(test_acc) < 2 * self.check_every:
+        if test_acc is None or len(test_acc) < self.jump_window:
             return None
-        recent_acc = np.array(test_acc[-(2 * self.check_every):])
+        recent_acc = np.array(test_acc[-self.jump_window:])
         jump = float(np.max(recent_acc) - np.min(recent_acc))
 
         # Two-rule firing logic. Either is sufficient:
